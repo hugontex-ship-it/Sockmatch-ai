@@ -47,6 +47,16 @@
     <section class="card hidden" id="workSection" aria-labelledby="step2Title">
       <div class="card-head">
         <h2 id="step2Title">2. Review detected socks</h2>
+        <div class="mode-switch" role="group" aria-label="Detector engine">
+          <button id="modeColorBtn" class="mode-btn is-active" type="button">Instant colour</button>
+          <button id="modeYoloBtn" class="mode-btn" type="button">YOLO ONNX</button>
+        </div>
+      </div>
+
+      <div id="onnxBar" class="onnx-bar hidden">
+        <span id="onnxStatus">Load a trained <code>sock-yolo.onnx</code> model (or add it to <code>models/sock-yolo.onnx</code>).</span>
+        <label class="btn btn-secondary btn-sm" for="onnxFileInput">Load .onnx</label>
+        <input id="onnxFileInput" type="file" accept=".onnx" hidden>
       </div>
 
       <div class="status-bar" id="statusBar" role="status" aria-live="polite">
@@ -128,7 +138,7 @@
     </footer>
   </main>
 
-  <script type="module" src="./js/app.js?v=5"></script>
+  <script type="module" src="./js/app.js?v=6"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       window.addEventListener('load', () => {

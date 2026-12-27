@@ -1,10 +1,11 @@
-const CACHE = 'sockmatch-v5';
+const CACHE = 'sockmatch-v6';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './js/app.js',
   './js/cv.js',
+  './js/yolo-onnx.js',
   './manifest.webmanifest',
   './assets/sample-socks.jpg'
 ];

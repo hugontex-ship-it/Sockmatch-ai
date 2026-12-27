@@ -1,0 +1,201 @@
+/**
+ * Standard ONNX Runtime Web detector for YOLOv8 / YOLO11 single-class (sock) models.
+ * Loads onnxruntime-web lazily from jsDelivr only when the user enables YOLO mode.
+ *
+ * Expected model format:
+ *   - Input tensor:  [1, 3, 640, 640] float32 RGB normalized 0..1 (letterboxed with gray 114)
+ *   - Output tensor: [1, 4 + numClasses, numAnchors] (standard Ultralytics YOLOv8 / YOLO11 ONNX export)
+ *                    or [1, numAnchors, 4 + numClasses] (transposed variant supported automatically)
+ */
+
+const ORT_CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js';
+const DEFAULT_MODEL_URL = './models/sock-yolo.onnx';
+const INPUT_SIZE = 640;
+
+let ortPromise = null;
+let cachedSession = null;
+let cachedSource = null;
+
+function loadOrt() {
+  if (window.ort) return Promise.resolve(window.ort);
+  if (ortPromise) return ortPromise;
+  ortPromise = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = ORT_CDN;
+    s.async = true;
+    s.onload = () => {
+      if (window.ort) {
+        window.ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+        resolve(window.ort);
+      } else {
+        reject(new Error('ONNX Runtime Web failed to initialize.'));
+      }
+    };
+    s.onerror = () => reject(new Error('Could not load ONNX Runtime Web from CDN.'));
+    document.head.appendChild(s);
+  });
+  return ortPromise;
+}
+
+/** Check whether the default hosted model file exists on GitHub Pages / local server. */
+export async function hasDefaultModel() {
+  try {
+    const res = await fetch(DEFAULT_MODEL_URL, { method: 'HEAD' });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Load (and cache) an ONNX Runtime session from a URL string or a File/ArrayBuffer.
+ */
+export async function loadYoloSession(source = DEFAULT_MODEL_URL) {
+  if (cachedSession && cachedSource === source) return cachedSession;
+  const ort = await loadOrt();
+
+  let modelInput = source;
+  if (source instanceof File) {
+    modelInput = await source.arrayBuffer();
+  }
+
+  const session = await ort.InferenceSession.create(modelInput, {
+    executionProviders: ['wasm'],
+    graphOptimizationLevel: 'all',
+  });
+
+  cachedSession = session;
+  cachedSource = source;
+  return session;
+}
+
+/** Standard letterbox resize keeping aspect ratio with gray (114) padding. */
+function preprocessLetterbox(canvas, size = INPUT_SIZE) {
+  const srcW = canvas.width;
+  const srcH = canvas.height;
+  const scale = Math.min(size / srcW, size / srcH);
+  const newW = Math.round(srcW * scale);
+  const newH = Math.round(srcH * scale);
+  const padX = Math.floor((size - newW) / 2);
+  const padY = Math.floor((size - newH) / 2);
+
+  const off = document.createElement('canvas');
+  off.width = size;
+  off.height = size;
+  const ctx = off.getContext('2d');
+  ctx.fillStyle = 'rgb(114,114,114)';
+  ctx.fillRect(0, 0, size, size);
+  ctx.drawImage(canvas, 0, 0, srcW, srcH, padX, padY, newW, newH);
+
+  const { data } = ctx.getImageData(0, 0, size, size);
+  const area = size * size;
+  const tensor = new Float32Array(3 * area);
+
+  for (let i = 0; i < area; i++) {
+    const p = i * 4;
+    tensor[i] = data[p] / 255;
+    tensor[area + i] = data[p + 1] / 255;
+    tensor[2 * area + i] = data[p + 2] / 255;
+  }
+
+  return { tensor, scale, padX, padY, srcW, srcH };
+}
+
+function iou(a, b) {
+  const x1 = Math.max(a.x, b.x);
+  const y1 = Math.max(a.y, b.y);
+  const x2 = Math.min(a.x + a.w, b.x + b.w);
+  const y2 = Math.min(a.y + a.h, b.y + b.h);
+  const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+  if (inter <= 0) return 0;
+  return inter / (a.w * a.h + b.w * b.h - inter);
+}
+
+/** Standard Non-Maximum Suppression (NMS). */
+function nms(boxes, iouThreshold = 0.45) {
+  const sorted = [...boxes].sort((a, b) => b.score - a.score);
+  const kept = [];
+  for (const box of sorted) {
+    if (kept.every((k) => iou(k, box) <= iouThreshold)) {
+      kept.push(box);
+    }
+  }
+  return kept;
+}
+
+/**
+ * Run YOLOv8/YOLO11 ONNX inference on a canvas and return SockMatch bounding boxes.
+ * @param {HTMLCanvasElement} canvas
+ * @param {object} options { session, confThreshold = 0.3, iouThreshold = 0.45 }
+ */
+export async function detectSocksYolo(canvas, options = {}) {
+  const ort = await loadOrt();
+  const session = options.session || (await loadYoloSession(options.modelSource || DEFAULT_MODEL_URL));
+  const confThreshold = options.confThreshold ?? 0.3;
+  const iouThreshold = options.iouThreshold ?? 0.45;
+
+  const prep = preprocessLetterbox(canvas, INPUT_SIZE);
+  const inputName = session.inputNames[0];
+  const outputName = session.outputNames[0];
+
+  const inputTensor = new ort.Tensor('float32', prep.tensor, [1, 3, INPUT_SIZE, INPUT_SIZE]);
+  const outputs = await session.run({ [inputName]: inputTensor });
+  const out = outputs[outputName];
+  const dims = out.dims; // [1, C, N] or [1, N, C]
+  const data = out.data;
+
+  // Determine layout: standard Ultralytics YOLOv8/11 is [1, 4+numClasses, 8400]
+  const dim1 = dims[1];
+  const dim2 = dims[2];
+  const channelFirst = dim1 < dim2;
+  const numChannels = channelFirst ? dim1 : dim2;
+  const numAnchors = channelFirst ? dim2 : dim1;
+  const numClasses = numChannels - 4;
+
+  const candidates = [];
+  for (let i = 0; i < numAnchors; i++) {
+    const get = (c) => (channelFirst ? data[c * numAnchors + i] : data[i * numChannels + c]);
+    let bestScore = 0;
+    for (let c = 0; c < numClasses; c++) {
+      const s = get(4 + c);
+      if (s > bestScore) bestScore = s;
+    }
+    if (bestScore < confThreshold) continue;
+
+    const cx = get(0);
+    const cy = get(1);
+    const bw = get(2);
+    const bh = get(3);
+
+    // Undo letterbox back to source canvas coordinates
+    const x1 = Math.max(0, (cx - bw / 2 - prep.padX) / prep.scale);
+    const y1 = Math.max(0, (cy - bh / 2 - prep.padY) / prep.scale);
+    const x2 = Math.min(prep.srcW, (cx + bw / 2 - prep.padX) / prep.scale);
+    const y2 = Math.min(prep.srcH, (cy + bh / 2 - prep.padY) / prep.scale);
+
+    const w = x2 - x1;
+    const h = y2 - y1;
+    if (w < 12 || h < 12) continue;
+
+    candidates.push({
+      x: Math.round(x1),
+      y: Math.round(y1),
+      w: Math.round(w),
+      h: Math.round(h),
+      score: bestScore,
+      source: 'yolo',
+    });
+  }
+
+  const finalBoxes = nms(candidates, iouThreshold);
+
+  // Sort top-to-bottom, left-to-right for natural reading order
+  finalBoxes.sort((a, b) => {
+    const rowA = Math.round(a.y / (canvas.height * 0.2));
+    const rowB = Math.round(b.y / (canvas.height * 0.2));
+    if (rowA !== rowB) return rowA - rowB;
+    return a.x - b.x;
+  });
+
+  return finalBoxes;
+}

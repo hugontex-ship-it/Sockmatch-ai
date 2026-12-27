@@ -1,4 +1,5 @@
 import { detectSocks, extractFeatures, matchSocks } from './cv.js?v=5';
+import { detectSocksYolo, hasDefaultModel, loadYoloSession } from './yolo-onnx.js?v=6';
 
 const el = (id) => document.getElementById(id);
 
@@ -11,6 +12,11 @@ const canvas = el('canvas');
 const ctx = canvas.getContext('2d', { willReadFrequently: true });
 const statusBar = el('statusBar');
 const statusText = el('statusText');
+const modeColorBtn = el('modeColorBtn');
+const modeYoloBtn = el('modeYoloBtn');
+const onnxBar = el('onnxBar');
+const onnxStatus = el('onnxStatus');
+const onnxFileInput = el('onnxFileInput');
 const removeSelectedBtn = el('removeSelectedBtn');
 const undoBtn = el('undoBtn');
 const clearBtn = el('clearBtn');
@@ -45,11 +51,61 @@ let highlightSet = new Set();
 let drag = null;
 let pointerDownPos = null;
 let pointerHitIdx = -1;
+let detectorMode = 'color'; // 'color' | 'yolo'
+let yoloSession = null;
+let yoloLabel = null;
 
 function setStatus(message, busy = false) {
   statusText.textContent = message;
   statusBar.classList.toggle('is-busy', busy);
 }
+
+function setDetectorMode(mode) {
+  detectorMode = mode;
+  modeColorBtn.classList.toggle('is-active', mode === 'color');
+  modeYoloBtn.classList.toggle('is-active', mode === 'yolo');
+  onnxBar.classList.toggle('hidden', mode !== 'yolo');
+
+  if (mode === 'yolo' && !yoloSession) {
+    hasDefaultModel().then(async (exists) => {
+      if (exists) {
+        onnxStatus.textContent = 'Loading models/sock-yolo.onnx...';
+        try {
+          yoloSession = await loadYoloSession();
+          yoloLabel = 'models/sock-yolo.onnx';
+          onnxStatus.textContent = `Ready: ${yoloLabel}`;
+          if (imageLoaded) runAutoDetect();
+        } catch (err) {
+          onnxStatus.textContent = `Could not load hosted model: ${err.message}`;
+        }
+      } else {
+        onnxStatus.innerHTML = 'No hosted model yet. Pick a trained <code>.onnx</code> file or add <code>models/sock-yolo.onnx</code>.';
+      }
+    });
+  } else if (imageLoaded) {
+    runAutoDetect();
+  }
+}
+
+modeColorBtn.addEventListener('click', () => setDetectorMode('color'));
+modeYoloBtn.addEventListener('click', () => setDetectorMode('yolo'));
+
+onnxFileInput.addEventListener('change', async () => {
+  const file = onnxFileInput.files?.[0];
+  if (!file) return;
+  onnxStatus.textContent = `Loading ${file.name}...`;
+  setStatus(`Loading ONNX model ${file.name}...`, true);
+  try {
+    yoloSession = await loadYoloSession(file);
+    yoloLabel = file.name;
+    onnxStatus.textContent = `Ready: ${yoloLabel}`;
+    if (imageLoaded) runAutoDetect();
+  } catch (err) {
+    onnxStatus.textContent = `Failed to load ${file.name}: ${err.message}`;
+    setStatus('Could not load that ONNX model. Make sure it is a YOLOv8/YOLO11 .onnx export.');
+  }
+  onnxFileInput.value = '';
+});
 
 function loadImageFromSrc(src, label = 'photo') {
   setStatus(`Loading ${label}...`, true);
@@ -91,8 +147,35 @@ function handleFileInput(input) {
   input.value = '';
 }
 
-function runAutoDetect() {
+async function runAutoDetect() {
   if (!imageLoaded) return;
+
+  if (detectorMode === 'yolo') {
+    if (!yoloSession) {
+      setStatus('Load a trained sock-yolo.onnx model above to run YOLO detection.');
+      return;
+    }
+    setStatus('Running YOLO ONNX sock detector on-device...', true);
+    try {
+      const sensitivity = Number(sensitivityInput.value);
+      const confThreshold = Math.max(0.1, Math.min(0.85, 0.7 - (sensitivity / 100) * 0.55));
+      const found = await detectSocksYolo(sourceCanvas, { session: yoloSession, confThreshold });
+      boxes = found;
+      bgLab = null;
+      selectedIdx = -1;
+      highlightSet.clear();
+      setStatus(
+        boxes.length
+          ? `YOLO found ${boxes.length} sock${boxes.length === 1 ? '' : 's'}. Tap a box to remove it or drag to add a missed one.`
+          : 'YOLO found 0 socks. Try raising Sensitivity or dragging boxes manually.'
+      );
+      runMatch();
+    } catch (err) {
+      setStatus(`YOLO detection error: ${err.message}`);
+    }
+    return;
+  }
+
   const sensitivity = Number(sensitivityInput.value);
   const minSizePercent = Number(minSizeInput.value);
 
