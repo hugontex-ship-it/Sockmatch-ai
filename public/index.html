@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff"><link rel="manifest" href="/manifest.webmanifest">
+<title>SockMatch AI</title>
+<style>
+:root{--ink:#17212b;--muted:#687786;--line:#e6ebf0;--blue:#276ef1;--bg:#f6f8fb;--green:#16845b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.app{max-width:640px;margin:auto;min-height:100vh;background:#fff;padding:env(safe-area-inset-top) 18px calc(28px + env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;gap:12px;padding:18px 0;border-bottom:1px solid var(--line)}
+.logo{width:44px;height:44px;border-radius:14px;background:#edf3ff;display:grid;place-items:center;font-size:25px}
+h1{font-size:21px;margin:0}header p{font-size:13px;color:var(--muted);margin:1px 0}
+main{padding-top:24px}.eyebrow{font-size:12px;font-weight:800;letter-spacing:.09em;color:var(--muted);text-transform:uppercase}
+h2{font-size:27px;line-height:1.15;letter-spacing:-.7px;margin:7px 0}.intro{color:var(--muted);margin:0 0 20px}
+button{border:0;border-radius:14px;padding:15px 16px;font-weight:750;font-size:16px;cursor:pointer}
+.primary{width:100%;background:var(--blue);color:white}.secondary{width:100%;background:#edf3ff;color:#1858c9;margin-top:10px}
+input{display:none}.hint{text-align:center;font-size:12px;color:var(--muted);margin:11px 0 20px}
+.panel{border:1px solid var(--line);border-radius:18px;padding:14px;margin:16px 0}
+.panel h3{margin:0 0 5px;font-size:16px}.sub{color:var(--muted);font-size:13px;margin:0 0 12px}
+.preview{position:relative;background:#f0f3f6;border-radius:13px;overflow:hidden}
+.preview img{display:block;width:100%;height:auto}
+.overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.status{font-size:13px;color:var(--muted);margin:12px 0}
+.spinner{display:inline-block;width:14px;height:14px;border:2px solid #ffffff70;border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite;vertical-align:-2px;margin-right:8px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.pairs{display:grid;gap:9px}.pair{display:flex;align-items:center;gap:10px;padding:11px;border:1px solid var(--line);border-radius:13px}
+.num{width:34px;height:34px;border-radius:10px;background:#edf3ff;color:#1858c9;display:grid;place-items:center;font-weight:800}
+.pair strong{font-size:14px;display:block}.pair small{color:var(--muted);font-size:12px}.tag{margin-left:auto;border-radius:30px;background:#eaf7f1;color:var(--green);font-size:10px;font-weight:800;padding:5px 8px}
+.alone .num{background:#fff5df;color:#8a5a00}.alone .tag{background:#fff5df;color:#8a5a00}
+.error{color:#a52a2a;background:#fff1f0;border-radius:12px;padding:11px;font-size:13px}
+.footer{font-size:12px;color:var(--muted);text-align:center;padding:20px 0}
+.hidden{display:none!important}
+</style></head>
+<body><div class="app">
+<header><div class="logo">🧦</div><div><h1>SockMatch AI</h1><p>Find every pair. Never lose a sock.</p></div></header>
+<main>
+<div class="eyebrow">AI-powered sock matching</div>
+<h2>Let AI find your pairs.</h2>
+<p class="intro">Take one clear photo of your socks. We'll detect each sock and suggest the closest matches.</p>
+<button class="primary" id="camera">📷 &nbsp; Take a photo</button>
+<button class="secondary" id="gallery">Choose from gallery</button>
+<input id="file" type="file" accept="image/*" capture="environment">
+<p class="hint">Spread socks out, avoid overlap, and use bright even lighting.</p>
+<section class="panel hidden" id="photoPanel">
+<h3>Your photo</h3><p class="sub">AI will locate individual socks and mark the suggested pairs.</p>
+<div class="preview"><img id="photo"><canvas class="overlay" id="overlay"></canvas></div>
+<p class="status" id="status">Ready to analyse.</p>
+<button class="primary" id="analyse">✨ Find my matching socks</button>
+</section>
+<section class="panel hidden" id="results">
+<h3>Matching results</h3><p class="sub" id="summary"></p>
+<div class="pairs" id="pairs"></div>
+<button class="secondary" id="again">Scan another photo</button>
+</section>
+<div class="footer">SockMatch AI • Photos are processed by the AI service you configure.</div>
+</main></div>
+<script>
+const API_BASE = window.SOCKMATCH_API_BASE || ''; // Set this to your deployed HTTPS backend URL for the Android build.\nconst $=id=>document.getElementById(id);let file=null,analysis=null;
+$('camera').onclick=()=>$('file').click();$('gallery').onclick=()=>$('file').click();
+$('file').onchange=()=>{file=$('file').files[0];if(!file)return;const url=URL.createObjectURL(file);$('photo').onload=()=>{const im=$('photo'),c=$('overlay');c.width=im.naturalWidth;c.height=im.naturalHeight;c.style.width='100%';c.style.height='100%';$('photoPanel').classList.remove('hidden');$('results').classList.add('hidden');$('status').textContent='Photo ready. Tap the button to scan.';URL.revokeObjectURL(url)};$('photo').src=url};
+function draw(items){const im=$('photo'),c=$('overlay'),ctx=c.getContext('2d');c.width=im.naturalWidth;c.height=im.naturalHeight;ctx.clearRect(0,0,c.width,c.height);const colors=['#276ef1','#16845b','#a35bd6','#e08a18','#d94d72','#1596a3'];items.forEach((s,i)=>{if(!s.box)return;let [x,y,w,h]=s.box; x*=c.width;y*=c.height;w*=c.width;h*=c.height;const col=colors[(s.pair_id||i)%colors.length];ctx.strokeStyle=col;ctx.lineWidth=Math.max(3,c.width/220);ctx.fillStyle=col+'22';ctx.fillRect(x,y,w,h);ctx.strokeRect(x,y,w,h);ctx.beginPath();ctx.arc(x+18,y+18,14,0,Math.PI*2);ctx.fillStyle=col;ctx.fill();ctx.fillStyle='#fff';ctx.font='bold 15px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(s.pair_id||i+1),x+18,y+18)})}
+$('analyse').onclick=async()=>{if(!file)return;const btn=$('analyse');btn.disabled=true;btn.innerHTML='<span class="spinner"></span>Scanning socks…';$('status').textContent='AI is detecting socks and comparing their designs.';try{const fd=new FormData();fd.append('image',file);const res=await fetch(`${API_BASE}/api/analyze`,{method:'POST',body:fd});const data=await res.json();if(!res.ok)throw new Error(data.error||'Analysis failed');analysis=data;draw(data.socks||[]);render(data);$('status').textContent=`Detected ${data.socks.length} socks.`;$('results').classList.remove('hidden');$('results').scrollIntoView({behavior:'smooth'})}catch(e){$('status').innerHTML='<div class="error">'+escapeHtml(e.message)+'</div>'}finally{btn.disabled=false;btn.textContent='✨ Find my matching socks'}};
+function render(d){const list=$('pairs');list.innerHTML='';$('summary').textContent=`${d.socks.length} socks detected · ${d.pairs.length} suggested pairs · ${d.unmatched.length} unmatched`;d.pairs.forEach((p,i)=>{const a=d.socks.find(s=>s.id===p.sock_a),b=d.socks.find(s=>s.id===p.sock_b);const el=document.createElement('div');el.className='pair';el.innerHTML=`<div class="num">${i+1}</div><div><strong>${escapeHtml(a?.label||p.sock_a)} + ${escapeHtml(b?.label||p.sock_b)}</strong><small>${escapeHtml(p.reason||'Similar appearance')} · ${Math.round((p.confidence||0)*100)}% confidence</small></div><span class="tag">PAIR</span>`;list.appendChild(el)});d.unmatched.forEach(id=>{const s=d.socks.find(x=>x.id===id);const el=document.createElement('div');el.className='pair alone';el.innerHTML=`<div class="num">?</div><div><strong>${escapeHtml(s?.label||id)}</strong><small>No confident match found</small></div><span class="tag">ALONE</span>`;list.appendChild(el)})}
+function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+$('again').onclick=()=>{$('results').classList.add('hidden');$('photoPanel').classList.add('hidden');$('file').value='';file=null;window.scrollTo({top:0,behavior:'smooth'})};
+if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+</script></body></html>
