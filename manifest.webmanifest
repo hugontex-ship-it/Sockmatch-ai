@@ -1,0 +1,10 @@
+{
+  "name": "SockMatch — Sock Finder & Pair Matcher",
+  "short_name": "SockMatch",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f4ef",
+  "theme_color": "#2d5a43",
+  "description": "Free on-device sock detection, pair matching, and unmatched sock finder."
+}
