@@ -1,5 +1,5 @@
-import { detectSocks, extractFeatures, matchSocks } from './cv.js?v=5';
-import { detectSocksYolo, hasDefaultModel, loadYoloSession } from './yolo-onnx.js?v=6';
+import { detectSocks, extractFeatures, matchSocks } from './cv.js?v=7';
+import { detectSocksYolo, loadYoloSession } from './yolo-onnx.js?v=7';
 
 const el = (id) => document.getElementById(id);
 
@@ -16,7 +16,6 @@ const modeColorBtn = el('modeColorBtn');
 const modeYoloBtn = el('modeYoloBtn');
 const onnxBar = el('onnxBar');
 const onnxStatus = el('onnxStatus');
-const onnxFileInput = el('onnxFileInput');
 const removeSelectedBtn = el('removeSelectedBtn');
 const undoBtn = el('undoBtn');
 const clearBtn = el('clearBtn');
@@ -40,6 +39,10 @@ const oddContainer = el('oddContainer');
 const sourceCanvas = document.createElement('canvas');
 const sourceCtx = sourceCanvas.getContext('2d', { willReadFrequently: true });
 
+// Default sensitivity is 55. The trained detector uses 0.25 there.
+// 0.25 was chosen after the detector test photos: about 0.40 missed two socks on the user's desk photo.
+const DEFAULT_YOLO_CONFIDENCE = 0.25;
+
 let imageLoaded = false;
 let boxes = [];
 let bgLab = null;
@@ -51,67 +54,128 @@ let highlightSet = new Set();
 let drag = null;
 let pointerDownPos = null;
 let pointerHitIdx = -1;
-let detectorMode = 'color'; // 'color' | 'yolo'
+let detectorMode = 'yolo'; // 'color' | 'yolo'
 let yoloSession = null;
-let yoloLabel = null;
+let modelLoadPromise = null;
+let modelUnavailable = false;
+let modelError = '';
+let detectGeneration = 0;
+let loadToken = 0;
+let resultsPending = false;
 
 function setStatus(message, busy = false) {
   statusText.textContent = message;
   statusBar.classList.toggle('is-busy', busy);
 }
 
+function yoloConfidence(sensitivity) {
+  const adjusted = DEFAULT_YOLO_CONFIDENCE - (Number(sensitivity) - 55) * 0.004;
+  return Math.max(0.1, Math.min(0.85, adjusted));
+}
+
+function boxIou(a, b) {
+  const x1 = Math.max(a.x, b.x);
+  const y1 = Math.max(a.y, b.y);
+  const x2 = Math.min(a.x + a.w, b.x + b.w);
+  const y2 = Math.min(a.y + a.h, b.y + b.h);
+  const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+  if (inter <= 0) return 0;
+  return inter / (a.w * a.h + b.w * b.h - inter);
+}
+
+function withManualBoxes(autoBoxes, manuals) {
+  const kept = autoBoxes.filter((box) => !manuals.some((manual) => boxIou(box, manual) > 0.3));
+  return [...kept, ...manuals];
+}
+
+function updateModeButtons() {
+  modeColorBtn.classList.toggle('is-active', detectorMode === 'color');
+  modeYoloBtn.classList.toggle('is-active', detectorMode === 'yolo');
+}
+
+function clearResults() {
+  boxes = [];
+  features = [];
+  lastMatch = { pairs: [], unmatched: [] };
+  pairTagByIndex = new Map();
+  selectedIdx = -1;
+  highlightSet.clear();
+  bgLab = null;
+  resultsPending = imageLoaded;
+  renderResults();
+  updateToolbarState();
+}
+
+function ensureModel() {
+  if (yoloSession) return Promise.resolve(yoloSession);
+  if (modelUnavailable) return Promise.reject(new Error(modelError || 'The trained detector is unavailable.'));
+  if (!modelLoadPromise) {
+    onnxStatus.textContent = 'Loading the trained sock detector…';
+    modelLoadPromise = loadYoloSession()
+      .then((session) => {
+        yoloSession = session;
+        modelUnavailable = false;
+        onnxStatus.textContent = 'Trained detector ready.';
+        return session;
+      })
+      .catch((err) => {
+        modelLoadPromise = null;
+        modelUnavailable = true;
+        modelError = err.message || 'The trained detector could not load.';
+        onnxStatus.textContent = `Trained detector unavailable: ${modelError}`;
+        throw err;
+      });
+  }
+  return modelLoadPromise;
+}
+
+function fallBackToColor(reason) {
+  detectorMode = 'color';
+  updateModeButtons();
+  onnxStatus.textContent = `Using the colour detector because the trained detector failed: ${reason}`;
+}
+
 function setDetectorMode(mode) {
   detectorMode = mode;
-  modeColorBtn.classList.toggle('is-active', mode === 'color');
-  modeYoloBtn.classList.toggle('is-active', mode === 'yolo');
-  onnxBar.classList.toggle('hidden', mode !== 'yolo');
+  updateModeButtons();
+  onnxBar.classList.toggle('hidden', false);
 
-  if (mode === 'yolo' && !yoloSession) {
-    hasDefaultModel().then(async (exists) => {
-      if (exists) {
-        onnxStatus.textContent = 'Loading models/sock-yolo.onnx...';
-        try {
-          yoloSession = await loadYoloSession();
-          yoloLabel = 'models/sock-yolo.onnx';
-          onnxStatus.textContent = `Ready: ${yoloLabel}`;
-          if (imageLoaded) runAutoDetect();
-        } catch (err) {
-          onnxStatus.textContent = `Could not load hosted model: ${err.message}`;
-        }
-      } else {
-        onnxStatus.innerHTML = 'No hosted model yet. Pick a trained <code>.onnx</code> file or add <code>models/sock-yolo.onnx</code>.';
-      }
-    });
-  } else if (imageLoaded) {
-    runAutoDetect();
+  if (mode === 'yolo') {
+    // An explicit switch retries a previous load failure.
+    if (modelUnavailable && !yoloSession) {
+      modelUnavailable = false;
+      modelError = '';
+    }
+    ensureModel()
+      .then(() => {
+        if (imageLoaded && detectorMode === 'yolo') runAutoDetect();
+      })
+      .catch((err) => {
+        fallBackToColor(err.message);
+        if (imageLoaded) runAutoDetect();
+      });
+    return;
   }
+
+  if (imageLoaded) runAutoDetect();
 }
 
 modeColorBtn.addEventListener('click', () => setDetectorMode('color'));
 modeYoloBtn.addEventListener('click', () => setDetectorMode('yolo'));
 
-onnxFileInput.addEventListener('change', async () => {
-  const file = onnxFileInput.files?.[0];
-  if (!file) return;
-  onnxStatus.textContent = `Loading ${file.name}...`;
-  setStatus(`Loading ONNX model ${file.name}...`, true);
-  try {
-    yoloSession = await loadYoloSession(file);
-    yoloLabel = file.name;
-    onnxStatus.textContent = `Ready: ${yoloLabel}`;
-    if (imageLoaded) runAutoDetect();
-  } catch (err) {
-    onnxStatus.textContent = `Failed to load ${file.name}: ${err.message}`;
-    setStatus('Could not load that ONNX model. Make sure it is a YOLOv8/YOLO11 .onnx export.');
-  }
-  onnxFileInput.value = '';
-});
-
 function loadImageFromSrc(src, label = 'photo') {
+  const token = ++loadToken;
+  detectGeneration += 1;
   setStatus(`Loading ${label}...`, true);
+  if (imageLoaded) {
+    clearResults();
+    drawCanvas();
+  }
+
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.onload = () => {
+    if (token !== loadToken) return;
     const maxDim = 1100;
     const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
     const w = Math.max(1, Math.round(img.width * scale));
@@ -125,15 +189,16 @@ function loadImageFromSrc(src, label = 'photo') {
     canvas.width = w;
     canvas.height = h;
     imageLoaded = true;
-    selectedIdx = -1;
-    highlightSet.clear();
+    clearResults();
 
     workSection.classList.remove('hidden');
     resultsSection.classList.remove('hidden');
+    drawCanvas();
 
-    runAutoDetect();
+    runAutoDetect({ resetManual: true });
   };
   img.onerror = () => {
+    if (token !== loadToken) return;
     setStatus('Could not load that image. Please try another photo.', false);
   };
   img.src = src;
@@ -147,55 +212,90 @@ function handleFileInput(input) {
   input.value = '';
 }
 
-async function runAutoDetect() {
+async function runAutoDetect(options = {}) {
   if (!imageLoaded) return;
+  const generation = ++detectGeneration;
+  const resetManual = options.resetManual === true;
+  const manuals = resetManual ? [] : boxes.filter((box) => box.source === 'manual');
+
+  resultsPending = true;
+  if (resetManual) {
+    boxes = [];
+    clearSelectionOnly();
+    renderResults();
+    drawCanvas();
+    updateToolbarState();
+  }
 
   if (detectorMode === 'yolo') {
-    if (!yoloSession) {
-      setStatus('Load a trained sock-yolo.onnx model above to run YOLO detection.');
-      return;
-    }
-    setStatus('Running YOLO ONNX sock detector on-device...', true);
+    setStatus(yoloSession ? 'Running the trained sock detector…' : 'Loading the trained sock detector…', true);
     try {
-      const sensitivity = Number(sensitivityInput.value);
-      const confThreshold = Math.max(0.1, Math.min(0.85, 0.7 - (sensitivity / 100) * 0.55));
-      const found = await detectSocksYolo(sourceCanvas, { session: yoloSession, confThreshold });
-      boxes = found;
+      const session = await ensureModel();
+      if (generation !== detectGeneration) return;
+      setStatus('Running the trained sock detector…', true);
+      const confThreshold = yoloConfidence(sensitivityInput.value);
+      const found = await detectSocksYolo(sourceCanvas, { session, confThreshold });
+      if (generation !== detectGeneration) return;
+      boxes = withManualBoxes(found, manuals);
       bgLab = null;
       selectedIdx = -1;
       highlightSet.clear();
+      resultsPending = false;
       setStatus(
         boxes.length
-          ? `YOLO found ${boxes.length} sock${boxes.length === 1 ? '' : 's'}. Tap a box to remove it or drag to add a missed one.`
-          : 'YOLO found 0 socks. Try raising Sensitivity or dragging boxes manually.'
+          ? `Found ${boxes.length} sock${boxes.length === 1 ? '' : 's'}. Tap a box to remove it or drag to add a missed one.`
+          : 'The trained detector found 0 socks. Try raising Sensitivity or dragging boxes manually.'
       );
       runMatch();
+      return;
     } catch (err) {
-      setStatus(`YOLO detection error: ${err.message}`);
+      if (generation !== detectGeneration) return;
+      fallBackToColor(err.message);
     }
-    return;
   }
+
+  if (generation !== detectGeneration) return;
 
   const sensitivity = Number(sensitivityInput.value);
   const minSizePercent = Number(minSizeInput.value);
 
-  setStatus('Scanning photo for socks...', true);
+  setStatus(
+    modelUnavailable
+      ? 'Trained detector unavailable. Scanning with the colour detector…'
+      : 'Scanning photo for socks...',
+    true
+  );
   // Defer one frame so the busy status renders cleanly on mobile
   requestAnimationFrame(() => {
+    if (generation !== detectGeneration) return;
     const result = detectSocks(sourceCanvas, { sensitivity, minSizePercent });
-    boxes = result.boxes;
+    boxes = withManualBoxes(result.boxes, manuals);
     bgLab = result.bgLab;
     selectedIdx = -1;
     highlightSet.clear();
+    resultsPending = false;
 
     if (boxes.length === 0) {
-      setStatus('No socks detected automatically. Try raising Sensitivity or drag boxes manually.');
+      setStatus(
+        modelUnavailable
+          ? 'Colour detector found no socks. Drag boxes manually, or try another photo.'
+          : 'No socks detected automatically. Try raising Sensitivity or drag boxes manually.'
+      );
     } else {
-      setStatus(`Found ${boxes.length} sock${boxes.length === 1 ? '' : 's'}. Tap a box to remove it or drag to add a missed one.`);
+      setStatus(
+        modelUnavailable
+          ? `Colour detector found ${boxes.length} sock${boxes.length === 1 ? '' : 's'}. Tap a box to remove it or drag to add a missed one.`
+          : `Found ${boxes.length} sock${boxes.length === 1 ? '' : 's'}. Tap a box to remove it or drag to add a missed one.`
+      );
     }
 
     runMatch();
   });
+}
+
+function clearSelectionOnly() {
+  selectedIdx = -1;
+  highlightSet.clear();
 }
 
 function runMatch() {
@@ -324,7 +424,9 @@ function renderResults() {
   statOdd.textContent = String(lastMatch.unmatched.length);
 
   // Pairs
-  if (boxes.length === 0) {
+  if (resultsPending && boxes.length === 0) {
+    pairsContainer.innerHTML = '<p class="empty-msg">Looking for socks…</p>';
+  } else if (boxes.length === 0) {
     pairsContainer.innerHTML = '<p class="empty-msg">Add or draw boxes around your socks above to see matches.</p>';
   } else if (lastMatch.pairs.length === 0) {
     pairsContainer.innerHTML = '<p class="empty-msg">No strong pairs found at the current strictness. Try lowering <strong>Match strictness</strong> or adjusting the boxes.</p>';
@@ -376,7 +478,9 @@ function renderResults() {
   }
 
   // Unmatched socks
-  if (lastMatch.unmatched.length === 0) {
+  if (resultsPending && boxes.length === 0) {
+    oddContainer.innerHTML = '<p class="empty-msg">Looking for socks…</p>';
+  } else if (lastMatch.unmatched.length === 0) {
     oddContainer.innerHTML = boxes.length
       ? '<p class="empty-msg">All detected socks are paired!</p>'
       : '<p class="empty-msg">None yet.</p>';
@@ -489,6 +593,8 @@ canvas.addEventListener('pointerup', () => {
     renderResults();
   } else if (w > 18 && h > 18) {
     // Dragged rectangle adds a new manual sock box
+    detectGeneration += 1;
+    resultsPending = false;
     boxes.push({
       x: Math.max(0, x),
       y: Math.max(0, y),
@@ -515,6 +621,8 @@ sampleBtn.addEventListener('click', () => loadImageFromSrc('./assets/sample-sock
 
 removeSelectedBtn.addEventListener('click', () => {
   if (selectedIdx < 0 || selectedIdx >= boxes.length) return;
+  detectGeneration += 1;
+  resultsPending = false;
   const removedNum = selectedIdx + 1;
   boxes.splice(selectedIdx, 1);
   selectedIdx = -1;
@@ -525,6 +633,8 @@ removeSelectedBtn.addEventListener('click', () => {
 
 undoBtn.addEventListener('click', () => {
   if (!boxes.length) return;
+  detectGeneration += 1;
+  resultsPending = false;
   boxes.pop();
   selectedIdx = -1;
   highlightSet.clear();
@@ -533,6 +643,8 @@ undoBtn.addEventListener('click', () => {
 });
 
 clearBtn.addEventListener('click', () => {
+  detectGeneration += 1;
+  resultsPending = false;
   boxes = [];
   selectedIdx = -1;
   highlightSet.clear();
@@ -540,7 +652,7 @@ clearBtn.addEventListener('click', () => {
   runMatch();
 });
 
-redetectBtn.addEventListener('click', runAutoDetect);
+redetectBtn.addEventListener('click', () => runAutoDetect({ resetManual: true }));
 matchBtn.addEventListener('click', () => {
   highlightSet.clear();
   runMatch();
@@ -551,7 +663,7 @@ matchBtn.addEventListener('click', () => {
 let detectTimer = null;
 function scheduleDetect() {
   clearTimeout(detectTimer);
-  detectTimer = setTimeout(runAutoDetect, 140);
+  detectTimer = setTimeout(() => runAutoDetect(), 140);
 }
 
 sensitivityInput.addEventListener('input', () => {
@@ -567,4 +679,9 @@ minSizeInput.addEventListener('input', () => {
 strictnessInput.addEventListener('input', () => {
   strictnessVal.textContent = strictnessInput.value;
   if (imageLoaded && boxes.length) runMatch();
+});
+
+// Start loading the trained detector as soon as the page opens.
+ensureModel().catch((err) => {
+  fallBackToColor(err.message);
 });

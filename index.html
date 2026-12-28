@@ -48,15 +48,13 @@
       <div class="card-head">
         <h2 id="step2Title">2. Review detected socks</h2>
         <div class="mode-switch" role="group" aria-label="Detector engine">
-          <button id="modeColorBtn" class="mode-btn is-active" type="button">Instant colour</button>
-          <button id="modeYoloBtn" class="mode-btn" type="button">YOLO ONNX</button>
+          <button id="modeColorBtn" class="mode-btn" type="button">Instant colour</button>
+          <button id="modeYoloBtn" class="mode-btn is-active" type="button">Trained detector</button>
         </div>
       </div>
 
-      <div id="onnxBar" class="onnx-bar hidden">
-        <span id="onnxStatus">Load a trained <code>sock-yolo.onnx</code> model (or add it to <code>models/sock-yolo.onnx</code>).</span>
-        <label class="btn btn-secondary btn-sm" for="onnxFileInput">Load .onnx</label>
-        <input id="onnxFileInput" type="file" accept=".onnx" hidden>
+      <div id="onnxBar" class="onnx-bar">
+        <span id="onnxStatus">Loading the trained sock detector…</span>
       </div>
 
       <div class="status-bar" id="statusBar" role="status" aria-live="polite">
@@ -135,10 +133,21 @@
         Free experimental browser-based detection — no API key, no subscription, and your photos never leave your device.
         Results are suggestions; overlapping socks or busy backgrounds may need manual box adjustments.
       </p>
+      <p class="credits">
+        The sock detector is a YOLO11n model licensed under
+        <a href="https://www.gnu.org/licenses/agpl-3.0.html">AGPL-3.0</a>.
+        It was trained on
+        <a href="https://www.kaggle.com/datasets/chehoangnam/sock-10335pics">Sock_10335pics</a>
+        by Che Hoang Nam (<a href="https://www.apache.org/licenses/LICENSE-2.0">Apache 2.0</a>)
+        and the Sock class of
+        <a href="https://storage.googleapis.com/openimages/web/index.html">Open Images</a>
+        (annotations <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>,
+        images <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>).
+      </p>
     </footer>
   </main>
 
-  <script type="module" src="./js/app.js?v=6"></script>
+  <script type="module" src="./js/app.js?v=7"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       window.addEventListener('load', () => {
