@@ -1,4 +1,4 @@
-const APP_CACHE = 'sockmatch-app-v8';
+const APP_CACHE = 'sockmatch-app-v9';
 const MODEL_CACHE = 'sockmatch-model-v1';
 
 const APP_ASSETS = [

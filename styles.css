@@ -26,23 +26,62 @@
   --accent: #2d5a43;
   --accent-hover: #234735;
   --accent-soft: #e6f0ea;
+  --on-accent: #ffffff;
   --pair-bg: #eef7f1;
   --pair-ink: #1b653c;
   --amber: #b4690e;
   --amber-bg: #fdf5e7;
   --danger: #b4362c;
   --danger-bg: #fbeceb;
+  --danger-border: #ebc6c3;
+  --danger-hover: #f5dcd9;
+  --btn-secondary-hover: #e7e2d9;
+  --canvas-bg: #eae6de;
+  --odd-border: #ecd9b5;
+  --dot-sel: #1e2420;
   --radius-lg: 18px;
   --radius-md: 12px;
   --radius-sm: 8px;
   --shadow: 0 2px 12px rgba(24, 34, 28, 0.06);
   --font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: light;
+}
+
+html[data-theme="dark"] {
+  --bg: #000000;
+  --surface: #111111;
+  --surface-muted: #1c1c1c;
+  --ink: #ffffff;
+  --ink-muted: #c8c8c8;
+  --border: #333333;
+  --accent: #ffffff;
+  --accent-hover: #e6e6e6;
+  --accent-soft: #222222;
+  --on-accent: #000000;
+  --pair-bg: #16241c;
+  --pair-ink: #8fd4ad;
+  --amber: #e0a24a;
+  --amber-bg: #2a2214;
+  --danger: #f0a39c;
+  --danger-bg: #2a1614;
+  --danger-border: #6a3a36;
+  --danger-hover: #3a1e1c;
+  --btn-secondary-hover: #2a2a2a;
+  --canvas-bg: #1a1a1a;
+  --odd-border: #5a4a2a;
+  --dot-sel: #ffffff;
+  --shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+  color-scheme: dark;
 }
 
 *,
 *::before,
 *::after {
   box-sizing: border-box;
+}
+
+html {
+  background: var(--bg);
 }
 
 body {
@@ -80,7 +119,7 @@ body {
   height: 44px;
   border-radius: 13px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   display: grid;
   place-items: center;
   font-size: 22px;
@@ -101,6 +140,13 @@ h1 {
   color: var(--ink-muted);
 }
 
+.hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .privacy-badge {
   font-size: 0.75rem;
   font-weight: 600;
@@ -109,6 +155,36 @@ h1 {
   padding: 5px 10px;
   border-radius: 999px;
   white-space: nowrap;
+}
+
+.theme-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px;
+}
+
+.theme-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 8px 12px;
+  min-height: 40px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.theme-btn.is-active {
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 /* Cards */
@@ -157,7 +233,7 @@ h1 {
 
 .mode-btn.is-active {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .onnx-bar {
@@ -240,7 +316,7 @@ h2 {
 
 .btn-primary {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -254,7 +330,7 @@ h2 {
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background: #e7e2d9;
+  background: var(--btn-secondary-hover);
 }
 
 .btn-ghost {
@@ -270,11 +346,11 @@ h2 {
 .btn-danger {
   background: var(--danger-bg);
   color: var(--danger);
-  border-color: #ebc6c3;
+  border-color: var(--danger-border);
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: #f5dcd9;
+  background: var(--danger-hover);
 }
 
 .btn-sm {
@@ -305,7 +381,7 @@ h2 {
 /* Canvas area */
 .canvas-wrap {
   position: relative;
-  background: #eae6de;
+  background: var(--canvas-bg);
   border-radius: var(--radius-md);
   overflow: hidden;
   border: 1px solid var(--border);
@@ -358,7 +434,7 @@ canvas:focus-visible {
 
 .dot-pair { background: #2d5a43; }
 .dot-odd { background: #c27803; }
-.dot-sel { background: #1e2420; }
+.dot-sel { background: var(--dot-sel); }
 
 /* Settings accordion */
 .settings {
@@ -495,7 +571,8 @@ canvas:focus-visible {
 .pair-card:focus-visible,
 .odd-card:focus-visible,
 .btn:focus-visible,
-.mode-btn:focus-visible {
+.mode-btn:focus-visible,
+.theme-btn:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
@@ -612,7 +689,7 @@ canvas:focus-visible {
 .odd-card {
   padding: 10px;
   border-radius: var(--radius-md);
-  border: 1px solid #ecd9b5;
+  border: 1px solid var(--odd-border);
   background: var(--amber-bg);
   color: inherit;
   font: inherit;
@@ -678,8 +755,16 @@ canvas:focus-visible {
     padding: 14px 12px 40px;
   }
 
+  .hero {
+    align-items: flex-start;
+  }
+
   .privacy-badge {
     display: none;
+  }
+
+  .theme-btn {
+    padding: 8px 10px;
   }
 
   .upload-actions {

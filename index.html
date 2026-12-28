@@ -5,10 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Free in-browser sock matcher. Automatically detect socks, find matching pairs, and spot unmatched odd socks — no API key required.">
   <meta name="theme-color" content="#2d5a43">
+  <meta name="color-scheme" content="light dark">
   <title>SockMatch — Automatic Sock Finder &amp; Pair Matcher</title>
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="manifest" href="./manifest.webmanifest">
+  <script>
+    (function () {
+      try {
+        var stored = localStorage.getItem('sockmatch-theme');
+        var theme = stored === 'dark' || stored === 'light' ? stored : 'light';
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#000000' : '#2d5a43');
+      } catch (err) {
+        document.documentElement.setAttribute('data-theme', 'light');
+      }
+    })();
+  </script>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -21,7 +35,13 @@
           <p class="tagline">Auto-detect socks, match pairs &amp; spot odd ones out</p>
         </div>
       </div>
-      <span class="privacy-badge">100% on-device</span>
+      <div class="hero-actions">
+        <span class="privacy-badge">100% on-device</span>
+        <div class="theme-switch" role="group" aria-label="Appearance">
+          <button id="themeLightBtn" class="theme-btn is-active" type="button" aria-pressed="true">White</button>
+          <button id="themeDarkBtn" class="theme-btn" type="button" aria-pressed="false">Black</button>
+        </div>
+      </div>
     </header>
 
     <section class="card" aria-labelledby="step1Title">
