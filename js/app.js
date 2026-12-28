@@ -8,6 +8,10 @@ const galleryInput = el('galleryInput');
 const cameraBtn = el('cameraBtn');
 const galleryBtn = el('galleryBtn');
 const sampleBtn = el('sampleBtn');
+const themeLightBtn = el('themeLightBtn');
+const themeDarkBtn = el('themeDarkBtn');
+const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+const THEME_KEY = 'sockmatch-theme';
 const workSection = el('workSection');
 const resultsSection = el('resultsSection');
 const canvas = el('canvas');
@@ -69,6 +73,27 @@ let worker = null;
 let workerFailed = false;
 let workerSeq = 0;
 const workerPending = new Map();
+
+function currentTheme() {
+  return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+}
+
+function applyTheme(theme) {
+  const next = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', next);
+  try {
+    localStorage.setItem(THEME_KEY, next);
+  } catch (err) {
+    // Private browsing can block storage; the page still switches for this visit.
+  }
+  themeLightBtn.classList.toggle('is-active', next === 'light');
+  themeDarkBtn.classList.toggle('is-active', next === 'dark');
+  themeLightBtn.setAttribute('aria-pressed', String(next === 'light'));
+  themeDarkBtn.setAttribute('aria-pressed', String(next === 'dark'));
+  if (themeColorMeta) {
+    themeColorMeta.setAttribute('content', next === 'dark' ? '#000000' : '#2d5a43');
+  }
+}
 
 function setStatus(message, busy = false) {
   statusText.textContent = message;
@@ -958,6 +983,10 @@ canvas.addEventListener('keydown', (e) => {
     removeSelectedBtn.click();
   }
 });
+
+themeLightBtn.addEventListener('click', () => applyTheme('light'));
+themeDarkBtn.addEventListener('click', () => applyTheme('dark'));
+applyTheme(currentTheme());
 
 cameraBtn.addEventListener('click', () => cameraInput.click());
 galleryBtn.addEventListener('click', () => galleryInput.click());
