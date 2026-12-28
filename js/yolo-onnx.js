@@ -8,36 +8,47 @@
  *                    or [1, numAnchors, 4 + numClasses] (transposed variant supported automatically)
  */
 
+import { sortBoxesReadingOrder, toImageData } from './cv.js';
+
 const ORT_SCRIPT = new URL('../vendor/onnxruntime/ort.wasm.min.js', import.meta.url).href;
 const ORT_WASM_DIR = new URL('../vendor/onnxruntime/', import.meta.url).href;
-const DEFAULT_MODEL_URL = './models/sock-yolo.onnx';
+const DEFAULT_MODEL_URL = new URL('../models/sock-yolo.onnx', import.meta.url).href;
 const INPUT_SIZE = 640;
 
 let ortPromise = null;
 let cachedSession = null;
 let cachedSource = null;
+let cachedRaw = null;
 
-function loadOrt() {
-  if (window.ort) return Promise.resolve(window.ort);
+function createWorkCanvas(width, height) {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    return new OffscreenCanvas(width, height);
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  return canvas;
+}
+
+async function loadOrt() {
+  const scope = globalThis;
+  if (scope.ort) return scope.ort;
   if (ortPromise) return ortPromise;
-  ortPromise = new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = ORT_SCRIPT;
-    s.async = true;
-    s.onload = () => {
-      if (window.ort) {
-        window.ort.env.wasm.wasmPaths = ORT_WASM_DIR;
-        resolve(window.ort);
-      } else {
-        ortPromise = null;
-        reject(new Error('ONNX Runtime Web failed to initialize.'));
-      }
-    };
-    s.onerror = () => {
-      ortPromise = null;
-      reject(new Error('Could not load the self-hosted ONNX Runtime.'));
-    };
-    document.head.appendChild(s);
+  ortPromise = (async () => {
+    const response = await fetch(ORT_SCRIPT);
+    if (!response.ok) throw new Error('Could not load the self-hosted ONNX Runtime.');
+    const code = await response.text();
+    const blob = new Blob([`${code}\nexport default ort;\n`], { type: 'text/javascript' });
+    const module = await import(URL.createObjectURL(blob));
+    const ort = module.default;
+    if (!ort) throw new Error('ONNX Runtime Web failed to initialize.');
+    ort.env.wasm.wasmPaths = ORT_WASM_DIR;
+    ort.env.wasm.numThreads = 1;
+    scope.ort = ort;
+    return ort;
+  })().catch((err) => {
+    ortPromise = null;
+    throw err;
   });
   return ortPromise;
 }
@@ -50,7 +61,7 @@ export async function loadYoloSession(source = DEFAULT_MODEL_URL) {
   const ort = await loadOrt();
 
   let modelInput = source;
-  if (source instanceof File) {
+  if (typeof File !== 'undefined' && source instanceof File) {
     modelInput = await source.arrayBuffer();
   }
 
@@ -61,11 +72,21 @@ export async function loadYoloSession(source = DEFAULT_MODEL_URL) {
 
   cachedSession = session;
   cachedSource = source;
+  cachedRaw = null;
   return session;
 }
 
+function sourceAsCanvas(source) {
+  if (source && typeof source.getContext === 'function') return source;
+  const imageData = toImageData(source);
+  const canvas = createWorkCanvas(imageData.width, imageData.height);
+  canvas.getContext('2d').putImageData(imageData, 0, 0);
+  return canvas;
+}
+
 /** Standard letterbox resize keeping aspect ratio with gray (114) padding. */
-function preprocessLetterbox(canvas, size = INPUT_SIZE) {
+function preprocessLetterbox(source, size = INPUT_SIZE) {
+  const canvas = sourceAsCanvas(source);
   const srcW = canvas.width;
   const srcH = canvas.height;
   const scale = Math.min(size / srcW, size / srcH);
@@ -74,9 +95,7 @@ function preprocessLetterbox(canvas, size = INPUT_SIZE) {
   const padX = Math.floor((size - newW) / 2);
   const padY = Math.floor((size - newH) / 2);
 
-  const off = document.createElement('canvas');
-  off.width = size;
-  off.height = size;
+  const off = createWorkCanvas(size, size);
   const ctx = off.getContext('2d');
   ctx.fillStyle = 'rgb(114,114,114)';
   ctx.fillRect(0, 0, size, size);
@@ -118,30 +137,8 @@ function nms(boxes, iouThreshold = 0.45) {
   return kept;
 }
 
-/**
- * Run YOLOv8/YOLO11 ONNX inference on a canvas and return SockMatch bounding boxes.
- * @param {HTMLCanvasElement} canvas
- * @param {object} options { session, confThreshold = 0.25, iouThreshold = 0.45 }
- */
-export async function detectSocksYolo(canvas, options = {}) {
-  const ort = await loadOrt();
-  const session = options.session || (await loadYoloSession(options.modelSource || DEFAULT_MODEL_URL));
-  // 0.25 was chosen after the detector test photos. At the previous default of about 0.40,
-  // two socks on the user's desk photo were missed.
-  const confThreshold = options.confThreshold ?? 0.25;
-  const iouThreshold = options.iouThreshold ?? 0.45;
-
-  const prep = preprocessLetterbox(canvas, INPUT_SIZE);
-  const inputName = session.inputNames[0];
-  const outputName = session.outputNames[0];
-
-  const inputTensor = new ort.Tensor('float32', prep.tensor, [1, 3, INPUT_SIZE, INPUT_SIZE]);
-  const outputs = await session.run({ [inputName]: inputTensor });
-  const out = outputs[outputName];
-  const dims = out.dims; // [1, C, N] or [1, N, C]
-  const data = out.data;
-
-  // Determine layout: standard Ultralytics YOLOv8/11 is [1, 4+numClasses, 8400]
+function decodeYoloOutput(raw, confThreshold, iouThreshold) {
+  const { data, dims, prep } = raw;
   const dim1 = dims[1];
   const dim2 = dims[2];
   const channelFirst = dim1 < dim2;
@@ -164,7 +161,6 @@ export async function detectSocksYolo(canvas, options = {}) {
     const bw = get(2);
     const bh = get(3);
 
-    // Undo letterbox back to source canvas coordinates
     const x1 = Math.max(0, (cx - bw / 2 - prep.padX) / prep.scale);
     const y1 = Math.max(0, (cy - bh / 2 - prep.padY) / prep.scale);
     const x2 = Math.min(prep.srcW, (cx + bw / 2 - prep.padX) / prep.scale);
@@ -185,14 +181,50 @@ export async function detectSocksYolo(canvas, options = {}) {
   }
 
   const finalBoxes = nms(candidates, iouThreshold);
-
-  // Sort top-to-bottom, left-to-right for natural reading order
-  finalBoxes.sort((a, b) => {
-    const rowA = Math.round(a.y / (canvas.height * 0.2));
-    const rowB = Math.round(b.y / (canvas.height * 0.2));
-    if (rowA !== rowB) return rowA - rowB;
-    return a.x - b.x;
-  });
-
+  sortBoxesReadingOrder(finalBoxes);
   return finalBoxes;
+}
+
+export async function runYoloInference(source, options = {}) {
+  const ort = await loadOrt();
+  const session = options.session || (await loadYoloSession(options.modelSource || DEFAULT_MODEL_URL));
+  const cacheKey = options.cacheKey || null;
+  if (cacheKey && cachedRaw && cachedRaw.cacheKey === cacheKey) {
+    return cachedRaw;
+  }
+
+  const prep = preprocessLetterbox(source, INPUT_SIZE);
+  const inputName = session.inputNames[0];
+  const outputName = session.outputNames[0];
+
+  const inputTensor = new ort.Tensor('float32', prep.tensor, [1, 3, INPUT_SIZE, INPUT_SIZE]);
+  const outputs = await session.run({ [inputName]: inputTensor });
+  const out = outputs[outputName];
+  const raw = {
+    cacheKey,
+    data: out.data,
+    dims: Array.from(out.dims),
+    prep: {
+      scale: prep.scale,
+      padX: prep.padX,
+      padY: prep.padY,
+      srcW: prep.srcW,
+      srcH: prep.srcH,
+    },
+  };
+  cachedRaw = raw;
+  return raw;
+}
+
+/**
+ * Run YOLOv8/YOLO11 ONNX inference on a canvas or ImageData and return SockMatch bounding boxes.
+ * Reuses the last raw model output when only the confidence threshold changes.
+ */
+export async function detectSocksYolo(canvas, options = {}) {
+  // 0.25 was chosen after the detector test photos. At the previous default of about 0.40,
+  // two socks on the user's desk photo were missed.
+  const confThreshold = options.confThreshold ?? 0.25;
+  const iouThreshold = options.iouThreshold ?? 0.45;
+  const raw = options.raw || (await runYoloInference(canvas, options));
+  return decodeYoloOutput(raw, confThreshold, iouThreshold);
 }

@@ -1,9 +1,0 @@
-{
-  "name": "SockMatch AI",
-  "short_name": "SockMatch",
-  "start_url": "/",
-  "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#ffffff",
-  "description": "AI sock detection and matching"
-}

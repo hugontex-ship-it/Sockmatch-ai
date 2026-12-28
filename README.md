@@ -1,36 +1,36 @@
-# SockMatch AI — Android project starter
+# SockMatch
 
-This version adds automatic sock detection and pair suggestions using a vision AI service. It is a source project, **not a compiled APK**.
+SockMatch is a free static site that finds socks in a photo, suggests matching pairs, and lists unmatched socks. Detection and matching run in the browser. Photos stay on the device. There is no API key, paid service, or server.
 
-## What it does
-- Take a photo or choose one from the gallery.
-- Upload it to your own backend.
-- Ask a vision model to detect socks, return bounding boxes, and suggest pairs.
-- Draw numbered boxes and list pairs/unmatched socks.
+Live site: [https://hugontex-ship-it.github.io/Sockmatch-ai/](https://hugontex-ship-it.github.io/Sockmatch-ai/)
 
-## Run the AI backend
-Requirements: Node.js 20+ and an OpenAI API key.
-1. Copy `.env.example` to `.env`.
-2. Put your API key in `.env` as `OPENAI_API_KEY`. Never put this key in the Android app or public frontend.
-3. Run `npm install`
-4. Run `npm start`
-5. Open `http://localhost:3000` for local browser testing.
+## Use it
 
-For phone use, deploy this Node server to an HTTPS host. Before building Android, edit `public/index.html` and set `window.SOCKMATCH_API_BASE` to your backend URL (for example `https://api.yourdomain.com`) before the app code runs. Add your app origin to `CORS_ORIGIN` on the backend. The photo is sent to that server and then to the configured AI provider. Check the provider's data policies before use.
+1. Open the live site, or serve this folder locally.
+2. Take a photo, choose one from the gallery, or try the sample.
+3. Review the boxes. Tap a box to select it, drag to move or resize, or drag on empty space to add a missed sock.
+4. Read the suggested pairs and unmatched socks. Matching runs automatically.
 
-## Build Android APK
-Requirements: Android Studio, Android SDK, JDK 17, Node.js.
-1. Install dependencies: `npm install`
-2. Add the Android wrapper: `npx cap add android`
-3. Sync: `npx cap sync android`
-4. Open Android Studio: `npx cap open android`
-5. In Android Studio choose **Build > Build Bundle(s) / APK(s) > Build APK(s)**.
-6. For a release APK, configure your own signing key in Android Studio and choose **Generate Signed Bundle / APK**.
+The trained YOLO11n detector is the default. If the model cannot load, the site falls back to the colour detector and says so. After one online visit, the service worker keeps the page, fonts, model, and ONNX Runtime so a later offline visit can still use the trained detector.
 
-The generated debug APK is usually at `android/app/build/outputs/apk/debug/app-debug.apk`.
+## Run locally
 
-## Important implementation notes
-- The AI model is a general vision model, not a dedicated sock detector. It can miss socks, confuse overlapping items, or suggest incorrect pairs. Use a clear photo with socks separated and review results.
-- The API key belongs only on the backend. Do not embed it in an APK.
-- For production Android builds, set `window.SOCKMATCH_API_BASE` to your secure HTTPS backend URL in `public/index.html` before building, and allow the app origin through `CORS_ORIGIN`.
-- The app currently sends the image to the backend for AI analysis; it does not save a sock inventory.
+Any static file server works. For example:
+
+```bash
+python3 -m http.server 8080
+```
+
+Then open `http://localhost:8080`.
+
+## What stays on the device
+
+- Photos are read in the browser and are not uploaded.
+- The 10.5 MB `models/sock-yolo.onnx` detector and ONNX Runtime Web are served with the site.
+- Plus Jakarta Sans is self-hosted.
+
+## Model and training data
+
+The detector is documented in [`models/README.md`](models/README.md). It is a YOLO11n model licensed under [AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html). Training used [Sock_10335pics](https://www.kaggle.com/datasets/chehoangnam/sock-10335pics) by Che Hoang Nam ([Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0)) and the Sock class of [Open Images](https://storage.googleapis.com/openimages/web/index.html) (annotations [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), images [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)).
+
+The training script is [`training/train_sock_yolo.py`](training/train_sock_yolo.py).

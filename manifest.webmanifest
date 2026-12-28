@@ -6,5 +6,25 @@
   "display": "standalone",
   "background_color": "#f6f4ef",
   "theme_color": "#2d5a43",
-  "description": "Free on-device sock detection, pair matching, and unmatched sock finder."
+  "description": "Free on-device sock detection, pair matching, and unmatched sock finder.",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
 }
