@@ -7,7 +7,7 @@ Live site: [https://hugontex-ship-it.github.io/Sockmatch-ai/](https://hugontex-s
 ## Use it
 
 1. Open the live site, or serve this folder locally.
-2. Use **White** or **Black** in the header to switch appearance. The site remembers that choice on this device.
+2. Use **White** or **Dark** in the header to switch appearance. The site remembers that choice on this device.
 3. Take a photo, choose one from the gallery, or try the sample.
 4. Review the boxes. Tap a box to select it, drag to move or resize, or drag on empty space to add a missed sock.
 5. Read the suggested pairs and unmatched socks. Matching runs automatically.
