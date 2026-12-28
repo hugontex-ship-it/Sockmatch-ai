@@ -1,4 +1,4 @@
-import { detectSocks, extractFeatures, matchSocks } from './cv.js?v=7';
+import { detectSocks, estimateBackgroundLab, extractFeatures, matchSocks } from './cv.js?v=7';
 import { detectSocksYolo, loadYoloSession } from './yolo-onnx.js?v=7';
 
 const el = (id) => document.getElementById(id);
@@ -237,7 +237,9 @@ async function runAutoDetect(options = {}) {
       const found = await detectSocksYolo(sourceCanvas, { session, confThreshold });
       if (generation !== detectGeneration) return;
       boxes = withManualBoxes(found, manuals);
-      bgLab = null;
+      // Matching needs the photo background so each sock is read against the
+      // surface, not against colours guessed from inside its own box.
+      bgLab = estimatePhotoBackground();
       selectedIdx = -1;
       highlightSet.clear();
       resultsPending = false;
@@ -298,9 +300,17 @@ function clearSelectionOnly() {
   highlightSet.clear();
 }
 
+function estimatePhotoBackground() {
+  if (!imageLoaded) return null;
+  return estimateBackgroundLab(
+    sourceCtx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height)
+  );
+}
+
 function runMatch() {
   if (!imageLoaded) return;
   const strictness = Number(strictnessInput.value);
+  if (!bgLab) bgLab = estimatePhotoBackground();
 
   features = boxes.map((b) => extractFeatures(sourceCanvas, b, bgLab));
   lastMatch = matchSocks(features, { strictness });
