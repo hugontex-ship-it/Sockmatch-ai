@@ -1,6 +1,6 @@
 /**
  * Standard ONNX Runtime Web detector for YOLOv8 / YOLO11 single-class (sock) models.
- * Loads onnxruntime-web lazily from jsDelivr only when the user enables YOLO mode.
+ * Loads the self-hosted ONNX Runtime WebAssembly build from vendor/onnxruntime/.
  *
  * Expected model format:
  *   - Input tensor:  [1, 3, 640, 640] float32 RGB normalized 0..1 (letterboxed with gray 114)
@@ -8,7 +8,8 @@
  *                    or [1, numAnchors, 4 + numClasses] (transposed variant supported automatically)
  */
 
-const ORT_CDN = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js';
+const ORT_SCRIPT = new URL('../vendor/onnxruntime/ort.wasm.min.js', import.meta.url).href;
+const ORT_WASM_DIR = new URL('../vendor/onnxruntime/', import.meta.url).href;
 const DEFAULT_MODEL_URL = './models/sock-yolo.onnx';
 const INPUT_SIZE = 640;
 
@@ -21,30 +22,24 @@ function loadOrt() {
   if (ortPromise) return ortPromise;
   ortPromise = new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = ORT_CDN;
+    s.src = ORT_SCRIPT;
     s.async = true;
     s.onload = () => {
       if (window.ort) {
-        window.ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+        window.ort.env.wasm.wasmPaths = ORT_WASM_DIR;
         resolve(window.ort);
       } else {
+        ortPromise = null;
         reject(new Error('ONNX Runtime Web failed to initialize.'));
       }
     };
-    s.onerror = () => reject(new Error('Could not load ONNX Runtime Web from CDN.'));
+    s.onerror = () => {
+      ortPromise = null;
+      reject(new Error('Could not load the self-hosted ONNX Runtime.'));
+    };
     document.head.appendChild(s);
   });
   return ortPromise;
-}
-
-/** Check whether the default hosted model file exists on GitHub Pages / local server. */
-export async function hasDefaultModel() {
-  try {
-    const res = await fetch(DEFAULT_MODEL_URL, { method: 'HEAD' });
-    return res.ok;
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -126,12 +121,14 @@ function nms(boxes, iouThreshold = 0.45) {
 /**
  * Run YOLOv8/YOLO11 ONNX inference on a canvas and return SockMatch bounding boxes.
  * @param {HTMLCanvasElement} canvas
- * @param {object} options { session, confThreshold = 0.3, iouThreshold = 0.45 }
+ * @param {object} options { session, confThreshold = 0.25, iouThreshold = 0.45 }
  */
 export async function detectSocksYolo(canvas, options = {}) {
   const ort = await loadOrt();
   const session = options.session || (await loadYoloSession(options.modelSource || DEFAULT_MODEL_URL));
-  const confThreshold = options.confThreshold ?? 0.3;
+  // 0.25 was chosen after the detector test photos. At the previous default of about 0.40,
+  // two socks on the user's desk photo were missed.
+  const confThreshold = options.confThreshold ?? 0.25;
   const iouThreshold = options.iouThreshold ?? 0.45;
 
   const prep = preprocessLetterbox(canvas, INPUT_SIZE);

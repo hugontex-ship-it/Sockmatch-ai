@@ -608,6 +608,14 @@ canvas {
   padding: 0 8px;
 }
 
+.footer a {
+  color: var(--accent);
+}
+
+.footer .credits {
+  margin-top: 8px;
+}
+
 .hidden {
   display: none !important;
 }
