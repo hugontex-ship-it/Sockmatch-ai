@@ -43,6 +43,28 @@
         </div>
       </div>
     </header>
+    <script>
+      (function () {
+        var KEY = 'sockmatch-theme';
+        var lightBtn = document.getElementById('themeLightBtn');
+        var darkBtn = document.getElementById('themeDarkBtn');
+        var meta = document.querySelector('meta[name="theme-color"]');
+        function applyTheme(theme) {
+          var next = theme === 'dark' ? 'dark' : 'light';
+          document.documentElement.setAttribute('data-theme', next);
+          try { localStorage.setItem(KEY, next); } catch (err) {}
+          lightBtn.classList.toggle('is-active', next === 'light');
+          darkBtn.classList.toggle('is-active', next === 'dark');
+          lightBtn.setAttribute('aria-pressed', String(next === 'light'));
+          darkBtn.setAttribute('aria-pressed', String(next === 'dark'));
+          if (meta) meta.setAttribute('content', next === 'dark' ? '#000000' : '#2d5a43');
+        }
+        var current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+        applyTheme(current);
+        lightBtn.addEventListener('click', function () { applyTheme('light'); });
+        darkBtn.addEventListener('click', function () { applyTheme('dark'); });
+      })();
+    </script>
 
     <section class="card" aria-labelledby="step1Title">
       <div class="card-head">

@@ -106,12 +106,15 @@ body {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 18px;
+  flex-wrap: wrap;
 }
 
 .brand {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
+  flex: 1 1 12rem;
 }
 
 .brand-icon {
@@ -145,6 +148,7 @@ h1 {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .privacy-badge {
@@ -165,6 +169,7 @@ h1 {
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 3px;
+  flex-shrink: 0;
 }
 
 .theme-btn {
